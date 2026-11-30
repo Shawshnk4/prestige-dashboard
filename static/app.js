@@ -114,7 +114,9 @@ function renderHeader() {
   const el = $("#datastate"), m = S.model, st = S.status;
   paintThemeBtn();
   if (!m) { el.innerHTML = "No model run yet. Press <b>Run model</b> to fetch FYERS data and build the books."; $("#next-chip").textContent = ""; return; }
-  const tok = st && st.fyers_token && st.fyers_token.valid ? "FYERS connected" : "<span class='bad'>FYERS not logged in today</span>";
+  const ft = (st && st.fyers_token) || {};
+  const tok = ft.valid ? "FYERS connected" : ft.paused_until ? `<span class='bad'>FYERS login paused until ${esc(ft.paused_until.slice(11, 16))} IST (it retries by itself)</span>`
+    : "<span class='bad'>FYERS not logged in today</span>";
   const behind = st && st.expected_session && m.data_end < st.expected_session ? ` <span class="bad">(close of ${day(st.expected_session)} not loaded yet)</span>` : "";
   el.innerHTML = `Data to <b>${day(m.data_end, true)}</b>${behind}&ensp;&ensp;Run ${esc(String(m.run_at || "").slice(0, 16).replace("T", " "))}&ensp;&ensp;${tok}`;
   const n = m.schedules[S.sched].next;
@@ -122,6 +124,7 @@ function renderHeader() {
 }
 
 async function refreshNifty() {
+  if (document.hidden && S.nifty !== null) return;                 // no background polling of FYERS
   try {
     const r = await api("/api/prices", { method: "POST", body: JSON.stringify({ symbols: [], index: true }) });
     S.nifty = r.prices.NIFTY50 ? r.prices.NIFTY50.cash : null;
@@ -364,7 +367,10 @@ $("#save-confirm").addEventListener("click", async ev => {
 });
 
 /* ---------------------------------------------------------------- live P&L */
-function scheduleLive() { clearInterval(S.liveTimer); S.liveTimer = setInterval(() => refreshLive(true), Number(lsGet("every", "15")) * 60000); }
+function scheduleLive() {
+  clearInterval(S.liveTimer);
+  S.liveTimer = setInterval(() => { if (!document.hidden && activeTab() === "live") refreshLive(true); }, Number(lsGet("every", "15")) * 60000);
+}
 async function refreshLive(force = false) {
   const p = S.ports && S.ports.current;
   if (!p) return renderLive();
@@ -637,7 +643,9 @@ function renderStatus() {
     <dt>Holiday list runs to</dt><dd>${day(st.holidays_until, true)}</dd></dl></div>
   <div class="box"><h2>Connections</h2><dl>
     <dt>FYERS settings</dt><dd>${(st.fyers_problems || []).length ? `<ul>${st.fyers_problems.map(x => `<li class="bad">${esc(x)}</li>`).join("")}</ul>` : yes(st.fyers_configured, "filled in", "missing: fill them in .env (or Render, Environment)")}</dd>
-    <dt>FYERS login today</dt><dd>${yes(st.fyers_token.valid, "logged in " + esc(String(st.fyers_token.at || "").slice(0, 16).replace("T", " ")), "not yet (logs in automatically on the next run or price refresh)")}</dd>
+    <dt>FYERS login today</dt><dd>${st.fyers_token.valid ? `<span class="ok">logged in ${esc(String(st.fyers_token.at || "").slice(0, 16).replace("T", " "))}</span>`
+      : st.fyers_token.paused_until ? `<span class="bad">paused until ${esc(st.fyers_token.paused_until.slice(11, 16))} IST after: ${esc(st.fyers_token.pause_reason)}</span>`
+      : '<span class="warn">not yet (logs in automatically on the next run or price refresh)</span>'}</dd>
     <dt>Signed in as</dt><dd>${esc(st.user)}</dd>
     <dt>Last run</dt><dd>${run.error ? `<span class="bad">${esc(run.error)}</span>` : (m ? esc(String(m.run_at).slice(0, 16).replace("T", " ")) + " by " + esc(m.run_by) : "–")}</dd></dl></div>
   <div class="box"><h2>Checks from the last run</h2>

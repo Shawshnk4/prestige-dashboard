@@ -118,12 +118,16 @@ def _b64(s):
 
 
 def _post(url, payload, session=None, step=""):
-    import requests
+    import re, requests
     r = (session or requests).post(url, json=payload, headers=HEADERS, timeout=30)
+    if r.status_code == 429:
+        raise FyersError(f"{step}: FYERS is limiting login attempts (HTTP 429, too many tries in a short time)")
     try:
         return r.json()
     except ValueError:
-        raise FyersError(f"{step}: unexpected response from FYERS (HTTP {r.status_code})")
+        body = re.sub(r"<[^>]+>", " ", r.text or "")
+        body = re.sub(r"\s+", " ", body).strip()[:120]
+        raise FyersError(f"{step}: unexpected response from FYERS (HTTP {r.status_code}{': ' + body if body else ''})")
 
 
 def _login() -> str:
@@ -179,10 +183,33 @@ def _expiry_cutoff(now=None):
 
 _client = None
 _client_lock = threading.Lock()
+BLOCK_KEY = "fyers_login_block"
+
+
+def login_pause():
+    """the active pause on login attempts after a failure, or None"""
+    v, _ = db.get_state(BLOCK_KEY)
+    if not v:
+        return None
+    d = json.loads(v)
+    return d if datetime.now(IST) < datetime.fromisoformat(d["until"]) else None
+
+
+def _record_login_failure(msg):
+    """after a failed login, wait before the next attempt: 10, 20, 40, 60 min (30 min after FYERS rate-limits)"""
+    v, _ = db.get_state(BLOCK_KEY)
+    prev = json.loads(v) if v else {}
+    now = datetime.now(IST)
+    fails = prev.get("fails", 0) + 1 if prev.get("day") == str(now.date()) else 1
+    wait = 30 if "429" in msg else min(60, 10 * 2 ** (fails - 1))
+    d = dict(until=(now + timedelta(minutes=wait)).isoformat(timespec="seconds"), reason=msg[:300], fails=fails, day=str(now.date()))
+    db.set_state(BLOCK_KEY, json.dumps(d))
+    return d
 
 
 def client(force=False):
-    """a FyersModel with a valid token: from memory, else from the database, else a fresh login"""
+    """a FyersModel with a valid token: from memory, else from the database, else a fresh login.
+    A failed login pauses further attempts for a while, so page refreshes never hammer FYERS's login service."""
     global _client
     from fyers_apiv3 import fyersModel
     with _client_lock:
@@ -197,20 +224,41 @@ def client(force=False):
                 if t >= cutoff: tok = d["token"]
         made = datetime.now(IST)
         if tok is None:
-            tok = _login()
+            probs = settings_problems()                   # settings errors never reach FYERS
+            if probs:
+                where = ("Fix these in Render (prestige → Environment → Save Changes; the site restarts by itself): "
+                         if os.getenv("RENDER") else "Fix .env, then close and restart PRESTIGE: ")
+                raise FyersError(where + "; ".join(probs))
+            pause = login_pause()
+            if pause:
+                until = datetime.fromisoformat(pause["until"]).strftime("%H:%M")
+                raise FyersError(f"FYERS login paused until {until} IST after a failed attempt ({pause['reason']}). "
+                                 f"The site tries again by itself after that time.")
+            try:
+                tok = _login()
+            except Exception as e:
+                _record_login_failure(f"{e}")
+                raise
             db.set_state(TOKEN_KEY, json.dumps({"token": tok, "at": made.isoformat()}))
+            db.set_state(BLOCK_KEY, "")
         os.makedirs(LOG_DIR, exist_ok=True)
         m = fyersModel.FyersModel(client_id=_env("FYERS_CLIENT_ID").strip(), token=tok, is_async=False, log_path=LOG_DIR)
         _client = (m, made)
         return m
 
 
+TOKEN_ERRORS = (-8, -15, -16, -17)          # expired / invalid token: the only replies that justify a new login
+
+
 def _call(fn, *a, **k):
-    """call with the limiter; on an auth error log in again once"""
+    """call with the limiter; on a token error log in again once (not if the token is only minutes old)"""
     for attempt in (0, 1):
         LIMIT.wait()
         out = getattr(client(force=attempt == 1), fn)(*a, **k)
-        if isinstance(out, dict) and out.get("s") == "error" and out.get("code") in (-8, -15, -16, -17, -300, 401):
+        if isinstance(out, dict) and out.get("s") == "error" and out.get("code") in TOKEN_ERRORS and attempt == 0:
+            age = (datetime.now(IST) - _client[1]).total_seconds() if _client else 1e9
+            if age < 300:
+                raise FyersError(f"FYERS rejected a fresh token ({out.get('message', out.get('code'))})")
             continue
         return out
     raise FyersError(f"FYERS {fn} failed after re-login: {out}")
@@ -218,10 +266,14 @@ def _call(fn, *a, **k):
 
 def token_status():
     v, _ = db.get_state(TOKEN_KEY)
-    if not v:
-        return dict(valid=False, at=None)
-    d = json.loads(v)
-    return dict(valid=datetime.fromisoformat(d["at"]) >= _expiry_cutoff(), at=d["at"])
+    out = dict(valid=False, at=None)
+    if v:
+        d = json.loads(v)
+        out = dict(valid=datetime.fromisoformat(d["at"]) >= _expiry_cutoff(), at=d["at"])
+    p = login_pause()
+    if p and not out["valid"]:
+        out.update(paused_until=p["until"], pause_reason=p["reason"])
+    return out
 
 
 # ------------------------------------------------------------------ data
