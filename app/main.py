@@ -97,9 +97,25 @@ def user(authorization: str | None = Header(default=None)) -> str:
 
 
 # ------------------------------------------------------------------ pages and config
+# version stamp on the page's script and style links, so browsers load new files after every deploy
+ASSET_VERSION = (os.getenv("RENDER_GIT_COMMIT") or str(int(time.time())))[:12]
+
+
 @app.get("/")
 def index():
-    return FileResponse(ROOT / "static" / "index.html", headers={"Cache-Control": "no-cache"})
+    from fastapi.responses import HTMLResponse
+    html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+    for a in ("/static/app.js", "/static/styles.css", "/static/vendor/chart.umd.js"):
+        html = html.replace(f'"{a}"', f'"{a}?v={ASSET_VERSION}"')
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
+@app.middleware("http")
+async def _no_stale_assets(request, call_next):
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable" if request.query_params.get("v") else "no-cache"
+    return resp
 
 
 @app.get("/api/config")
