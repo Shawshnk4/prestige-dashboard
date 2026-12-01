@@ -229,11 +229,13 @@ def client(force=False):
                 where = ("Fix these in Render (prestige → Environment → Save Changes; the site restarts by itself): "
                          if os.getenv("RENDER") else "Fix .env, then close and restart PRESTIGE: ")
                 raise FyersError(where + "; ".join(probs))
+            if os.getenv("FYERS_AUTO_LOGIN", "1") == "0":
+                raise FyersError("FYERS is not connected today: press Connect FYERS (top right) and log in on FYERS's page")
             pause = login_pause()
             if pause:
                 until = datetime.fromisoformat(pause["until"]).strftime("%H:%M")
                 raise FyersError(f"FYERS login paused until {until} IST after a failed attempt ({pause['reason']}). "
-                                 f"The site tries again by itself after that time.")
+                                 f"Press Connect FYERS (top right) to log in on FYERS's own page now.")
             try:
                 tok = _login()
             except Exception as e:
@@ -245,6 +247,53 @@ def client(force=False):
         m = fyersModel.FyersModel(client_id=_env("FYERS_CLIENT_ID").strip(), token=tok, is_async=False, log_path=LOG_DIR)
         _client = (m, made)
         return m
+
+
+# ------------------------------------------------------------------ manual "Connect FYERS" (login in the user's own browser)
+OAUTH_STATE_KEY = "fyers_oauth_state"
+
+
+def manual_login_url():
+    """FYERS's own login page; after login FYERS sends the browser to FYERS_REDIRECT_URI with an auth_code"""
+    import secrets
+    from fyers_apiv3 import fyersModel
+    state = secrets.token_urlsafe(16)
+    db.set_state(OAUTH_STATE_KEY, json.dumps({"state": state, "at": datetime.now(IST).isoformat()}))
+    redirect = _env("FYERS_REDIRECT_URI", "https://trade.fyers.in/api-login/redirect-uri/index.html")
+    s = fyersModel.SessionModel(client_id=_env("FYERS_CLIENT_ID"), redirect_uri=redirect, response_type="code", state=state)
+    return s.generate_authcode(), redirect
+
+
+def check_state(state):
+    v, _ = db.get_state(OAUTH_STATE_KEY)
+    if not v or not state:
+        return False
+    d = json.loads(v)
+    fresh = datetime.now(IST) - datetime.fromisoformat(d["at"]) < timedelta(minutes=20)
+    return fresh and d["state"] == state
+
+
+def connect_with_auth_code(text):
+    """exchange an auth_code (or the whole address FYERS redirected to) for today's access token"""
+    global _client
+    from fyers_apiv3 import fyersModel
+    text = (text or "").strip()
+    code = parse_qs(urlparse(text).query).get("auth_code", [None])[0] if "auth_code=" in text else text
+    if not code or len(code) < 20:
+        raise FyersError("No auth_code found: copy the whole address from the FYERS tab after logging in")
+    s = fyersModel.SessionModel(client_id=_env("FYERS_CLIENT_ID"), secret_key=_env("FYERS_SECRET_KEY"),
+                                redirect_uri=_env("FYERS_REDIRECT_URI", "https://trade.fyers.in/api-login/redirect-uri/index.html"),
+                                response_type="code", grant_type="authorization_code")
+    s.set_token(code)
+    out = s.generate_token()
+    if "access_token" not in out:
+        raise FyersError(f"FYERS did not accept the login code: {out.get('message', out)} (codes expire within minutes; connect again)")
+    with _client_lock:
+        db.set_state(TOKEN_KEY, json.dumps({"token": out["access_token"], "at": datetime.now(IST).isoformat(), "how": "manual"}))
+        db.set_state(BLOCK_KEY, "")
+        db.set_state(OAUTH_STATE_KEY, "")
+        _client = None
+    return True
 
 
 TOKEN_ERRORS = (-8, -15, -16, -17)          # expired / invalid token: the only replies that justify a new login

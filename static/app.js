@@ -113,8 +113,10 @@ $("#theme-btn").addEventListener("click", () => {
 function renderHeader() {
   const el = $("#datastate"), m = S.model, st = S.status;
   paintThemeBtn();
+  $("#fyers-btn").hidden = !st || !!(st.fyers_token || {}).valid;
   if (!m) { el.innerHTML = "No model run yet. Press <b>Run model</b> to fetch FYERS data and build the books."; $("#next-chip").textContent = ""; return; }
   const ft = (st && st.fyers_token) || {};
+  $("#fyers-btn").hidden = !st || !!ft.valid;
   const tok = ft.valid ? "FYERS connected" : ft.paused_until ? `<span class='bad'>FYERS login paused until ${esc(ft.paused_until.slice(11, 16))} IST (it retries by itself)</span>`
     : "<span class='bad'>FYERS not logged in today</span>";
   const behind = st && st.expected_session && m.data_end < st.expected_session ? ` <span class="bad">(close of ${day(st.expected_session)} not loaded yet)</span>` : "";
@@ -132,6 +134,37 @@ async function refreshNifty() {
   const n = S.nifty;
   $("#nifty").innerHTML = n ? `<span class="lbl">Nifty 50</span><span class="val">${num(n.lp)}</span><span class="chg ${sgn(n.chp)}">${pct(n.chp / 100)}</span>` : "";
 }
+
+/* ---------------------------------------------------------------- Connect FYERS (login on FYERS's own page) */
+$("#fyers-btn").addEventListener("click", async () => {
+  const w = window.open("", "_blank");                      // opened during the click so pop-up blockers allow it
+  let r;
+  try { r = await api("/api/fyers/login_url"); } catch (e) { if (w) w.close(); alertBar(e.message, true); return; }
+  if (r.mode === "callback") { if (w) w.close(); location.href = r.url; return; }
+  if (w) w.location = r.url;
+  $("#fyers-link").href = r.url; $("#fyers-code").value = ""; $("#fyers-msg").textContent = "";
+  $("#fyers-dlg").showModal();
+});
+$("#fyers-connect").addEventListener("click", async ev => {
+  ev.preventDefault();
+  const text = $("#fyers-code").value.trim();
+  if (!/auth_code=/.test(text)) { $("#fyers-msg").textContent = "This doesn't contain auth_code: copy the whole address from the FYERS tab after logging in."; return; }
+  $("#fyers-msg").textContent = "Connecting…";
+  try {
+    await api("/api/fyers/code", { method: "POST", body: JSON.stringify({ text }) });
+    $("#fyers-dlg").close(); alertBar("FYERS connected for today. Press Run model to load the latest closes.");
+    setTimeout(() => { if (!$("#runbar-text .bad")) $("#runbar").hidden = true; }, 8000);
+    await loadAll(); refreshNifty();
+  } catch (e) { $("#fyers-msg").textContent = e.message; }
+});
+(function fyersReturn() {
+  const q = new URLSearchParams(location.search).get("fyers");
+  if (!q) return;
+  history.replaceState(null, "", location.pathname);
+  const msg = { connected: "FYERS connected for today. Press Run model to load the latest closes.",
+    failed: "FYERS did not accept that login. Press Connect FYERS and try again.", expired: "That FYERS login took too long. Press Connect FYERS again." }[q];
+  if (msg) setTimeout(() => alertBar(msg, q !== "connected"), 300);
+})();
 
 $("#run-btn").addEventListener("click", async () => {
   try { await api("/api/run", { method: "POST", body: JSON.stringify({ fetch: true }) }); pollRun(); }

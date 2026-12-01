@@ -54,6 +54,8 @@ button, input, select { font: inherit; color: inherit; }
 .btn.ghost { background: transparent; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.ghost-band { background: transparent; color: var(--band-ink); border-color: var(--band-line); }
+.btn.fyers { background: #f5b942; color: #241a00; border-color: #f5b942; font-weight: 600; }
+.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--ink); }
 .icon-btn { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--band-line); background: transparent; color: var(--band-ink); cursor: pointer; display: grid; place-items: center; }
 .icon-btn svg { width: 16px; height: 16px; }
 

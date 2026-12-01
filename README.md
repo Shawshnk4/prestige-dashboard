@@ -88,6 +88,17 @@ Push this folder to a **private** repository.
 ### 5. First run
 Open the site, sign in and press **Run model**. The first run fetches FYERS closes from 23-Oct-2026 for about 100 symbols, which takes about 2–3 minutes. After that, the **Book** tab shows the November book.
 
+## Connect FYERS (if the automatic login is refused)
+The site normally logs in to FYERS by itself (TOTP + PIN). On Render's free plan many apps share one internet address, and
+FYERS's login service sometimes refuses it ("HTTP 429"). Then press **Connect FYERS** (top right) once a day:
+1. FYERS's login page opens in a new tab; log in as usual.
+2. FYERS shows a mostly blank page: copy its whole address (Ctrl+A, Ctrl+C in the address bar).
+3. Paste it into the PRESTIGE box and press **Connect**. The site is connected until about 06:30 the next morning.
+
+To skip the copy-paste: in your FYERS app (myapi.fyers.in) set the redirect URL to `https://<your-site>/api/fyers/callback`,
+and set `FYERS_REDIRECT_URI` on Render to the same address; FYERS then returns you to PRESTIGE by itself.
+`FYERS_AUTO_LOGIN=0` on Render switches off the automatic login attempts entirely.
+
 ## Daily use
 - After 16:00 IST, press **Run model** to load the day's close. If the data is already current, a run takes a few seconds.
 - On a rebalance day, the signal is the previous session's close. Run the model after that close: the **Next rebalance** view then shows the book to trade at the next close. For example, for Mon 30-Nov (weekly) the signal is Fri 27-Nov.

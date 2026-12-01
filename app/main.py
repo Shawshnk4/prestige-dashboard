@@ -13,10 +13,12 @@ import hashlib, os, threading, time
 from pathlib import Path
 
 import prestige  # noqa: F401  (reads .env and trims stray spaces / line breaks in settings first)
+from urllib.parse import parse_qs, urlparse
+
 import httpx
 import pandas as pd
-from fastapi import Body, Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from prestige import calendar as CAL, data_store as DS, db, fyers as FY, runner
@@ -142,6 +144,43 @@ def run_model(body: dict = Body(default={}), u: str = Depends(user)):
 @app.get("/api/run")
 def run_state(u: str = Depends(user)):
     return _run_state()
+
+
+# ------------------------------------------------------------------ Connect FYERS by hand (login in your own browser)
+@app.get("/api/fyers/login_url")
+def fyers_login_url(request: Request, u: str = Depends(user)):
+    if not FY.configured():
+        raise HTTPException(400, "FYERS settings are missing on the server")
+    url, redirect = FY.manual_login_url()
+    callback = str(request.base_url).rstrip("/").replace("http://", "https://") + "/api/fyers/callback"
+    mode = "callback" if redirect.rstrip("/") == callback or redirect.endswith("/api/fyers/callback") else "paste"
+    return dict(url=url, mode=mode, callback=callback)
+
+
+@app.get("/api/fyers/callback")
+def fyers_callback(auth_code: str | None = None, state: str | None = None):
+    """FYERS sends the browser here after login (when FYERS_REDIRECT_URI points to this address)"""
+    if not FY.check_state(state):
+        return RedirectResponse("/?fyers=expired")
+    try:
+        FY.connect_with_auth_code(auth_code or "")
+    except Exception as e:
+        return RedirectResponse("/?fyers=failed")
+    return RedirectResponse("/?fyers=connected")
+
+
+@app.post("/api/fyers/code")
+def fyers_code(body: dict = Body(...), u: str = Depends(user)):
+    """the address FYERS showed after login, pasted by the user"""
+    text = str(body.get("text", ""))
+    st = parse_qs(urlparse(text).query).get("state", [None])[0] if "state=" in text else None
+    if st is not None and not FY.check_state(st):
+        raise HTTPException(400, "That login is older than 20 minutes or from another attempt: press Connect FYERS again")
+    try:
+        FY.connect_with_auth_code(text)
+    except FY.FyersError as e:
+        raise HTTPException(400, str(e))
+    return dict(connected=True, status=FY.token_status())
 
 
 @app.post("/api/cron/run")

@@ -34,6 +34,7 @@
       <div id="nifty" class="nifty" title="Nifty 50, live from FYERS"></div>
       <div class="band-actions">
         <button id="theme-btn" class="icon-btn" title="Switch light / dark" aria-label="Switch light or dark theme"></button>
+        <button id="fyers-btn" class="btn fyers" hidden>Connect FYERS</button>
         <button id="run-btn" class="btn primary">Run model</button>
         <button id="signout" class="btn ghost-band">Sign out</button>
       </div>
@@ -201,6 +202,24 @@
     <div class="dlg-actions">
       <button value="cancel" class="btn ghost" formnovalidate>Cancel</button>
       <button id="save-confirm" value="default" class="btn primary">Save portfolio</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="fyers-dlg">
+  <form method="dialog" id="fyers-form">
+    <h2>Connect FYERS for today</h2>
+    <ol class="steps">
+      <li>A FYERS login page has opened in a new tab. Log in there as usual (client ID, OTP or TOTP, PIN).</li>
+      <li>FYERS then shows a mostly blank page. Click its address bar, press <b>Ctrl+A</b> then <b>Ctrl+C</b> to copy the whole address.</li>
+      <li>Come back to this tab, paste it below (<b>Ctrl+V</b>) and press <b>Connect</b>.</li>
+    </ol>
+    <label>Address from the FYERS tab<input id="fyers-code" type="text" placeholder="https://trade.fyers.in/api-login/redirect-uri/index.html?s=ok&amp;code=200&amp;auth_code=…" autocomplete="off"></label>
+    <p class="muted small">No new tab? <a id="fyers-link" href="#" target="_blank" rel="noopener">Open the FYERS login page</a>. The address is only valid for a few minutes, so paste it soon after logging in. You stay connected until about 6:30 tomorrow morning.</p>
+    <p class="msg" id="fyers-msg"></p>
+    <div class="dlg-actions">
+      <button value="cancel" class="btn ghost" formnovalidate>Cancel</button>
+      <button id="fyers-connect" value="default" class="btn primary">Connect</button>
     </div>
   </form>
 </dialog>
