@@ -424,8 +424,10 @@ function pnlOf(p, px) {
   const L = out.filter(r => r.side === "LONG"), Sh = out.filter(r => r.side === "SHORT");
   return { rows: out, L: { pnl: sum(L, r => r.pnl), n: sum(L, r => r.notional) }, S: { pnl: sum(Sh, r => r.pnl), n: sum(Sh, r => r.notional) } };
 }
+const hasLive = P => P && P.rows.some(r => r.fut != null);
 function livePoint(p, P) {
   /* today's point from live quotes, when today is after the last daily close in the series */
+  if (!hasLive(P)) return null;                                    // no prices: no fake point at 0%
   const s = S.series, n = S.nifty;
   const last = s && s.dates.length ? s.dates[s.dates.length - 1] : null;
   const today = todayIST();
@@ -448,6 +450,12 @@ function renderLive() {
   const benchNow = lp && lp.bench != null ? lp.bench : (s && s.bench.length ? s.bench[s.bench.length - 1] : null);
   const tile = (k, v, sub, cls = "") => `<div class="tile"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${sub}</div></div>`;
   const ret = net / p.capital;
+  if (!hasLive(P)) {
+    const why = "waiting for live prices (Connect FYERS, top right)";
+    $("#live-tiles").innerHTML = tile("Net P&L", "–", why) + tile("Nifty 50 TRI since entry", pct(benchNow), "to the last loaded close") +
+      tile("Long leg", "–", `on ${inr(P.L.n)}`) + tile("Short leg", "–", `on ${inr(P.S.n)}; ${held} days held`);
+    renderLiveChart(null);
+  } else
   $("#live-tiles").innerHTML =
     tile("Net P&L", inr(net), `${pct(ret)} of long capital ${inr(p.capital)}`, sgn(net)) +
     tile("Nifty 50 TRI since entry", pct(benchNow), benchNow == null ? "after the first daily close" : `portfolio ${ret - benchNow >= 0 ? "ahead by" : "behind by"} ${pct(Math.abs(ret - benchNow)).replace("+", "")}`, sgn(benchNow)) +
