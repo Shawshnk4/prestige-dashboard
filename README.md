@@ -13,7 +13,7 @@ An internal website for the PRESTIGE Nifty 50 long/short model. It is a separate
 
 The site shows no charges and no backtest. The Nifty 50 TRI is the official index to 23-Oct-2026, then extended with Nifty 50 price returns from FYERS, which has no TRI; dividends after that date (about 0.1% a month) are not included. Set `LIVE_START` (YYYY-MM-DD) to change where the track record starts.
 
-The model code reproduces the research exactly. For the same data, it gives the same factor values, factor weights, all 189 historical monthly books, and the November-2026 book. `tests/smoke_test.py` checks the November book on any machine.
+The model code reproduces the research exactly. For the same data, it gives the same factor values, factor weights and historical books as the research engine (with the Dec-2026 IR1F window of 63 days). `tests/smoke_test.py` checks the November-2026 book on any machine.
 
 ## Two ways to run it
 
@@ -114,7 +114,7 @@ and set `FYERS_REDIRECT_URI` on Render to the same address; FYERS then returns y
 | `data/ref/membership_changes.csv` | Nifty 50 / Nifty 100 changes (March and September reviews). A new stock also needs a row in `sectors.csv`, and optionally `styles.csv`. |
 | `data/ref/price_adjustments.csv` | Only if FYERS leaves a split or bonus unadjusted. The Status tab lists any daily move above 15% to check. |
 
-Never edit `data/model/*.json`. They hold the frozen model parameters and the calibrated score tables (fitted on 2011–18).
+Never edit `data/model/*.json` by hand. They hold the model parameters and the calibrated score tables (fitted on 2011–18). The only change since launch is the IR1F window (42 to 63 days, Dec-2026), recorded as `MODEL_VERSION` in `prestige/model.py`; the site shows a notice until the model is re-run after such a change.
 
 ## Model summary
 - **Universe:** point-in-time Nifty 50. **Book:** 15 long and 15 short.
@@ -122,7 +122,7 @@ Never edit `data/model/*.json`. They hold the frozen model parameters and the ca
   - MOM: RSI(14) → EMA(9) → Bollinger(20, 1.5), daily and weekly, through calibrated score tables, weighted 60% weekly / 40% daily.
   - IR1: stock vs its sector peers, contrarian.
   - SECTOR: equal-weight Nifty 100 sector baskets vs the Nifty 50 TRI, blended with the sector's average MOM.
-  - IR1F: residual vs the market and the stock's style, contrarian.
+  - IR1F: residual vs the market and the stock's style (252-day regression), information ratio over 63 days, contrarian. The window was 42 days until Dec-2026; it is set in `data/model/params.json` (`ir1f.ir_window`).
 - **Factor weights:** walk-forward ICIR over 36 monthly ICs with a 2-cycle lag, 50% shrink to equal weights. They are re-estimated at each monthly signal.
   - Weekly and biweekly rebalances inside a cycle keep the monthly weights and only refresh the factor scores, as in the backtest.
 - **Ranking:** score minus its style-group average. Positions are weighted by inverse 63-day volatility within each leg.

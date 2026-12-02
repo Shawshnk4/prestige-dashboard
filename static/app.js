@@ -120,7 +120,8 @@ function renderHeader() {
   const tok = ft.valid ? "FYERS connected" : ft.paused_until ? `<span class='bad'>FYERS login paused until ${esc(ft.paused_until.slice(11, 16))} IST (it retries by itself)</span>`
     : "<span class='bad'>FYERS not logged in today</span>";
   const behind = st && st.expected_session && m.data_end < st.expected_session ? ` <span class="bad">(close of ${day(st.expected_session)} not loaded yet)</span>` : "";
-  el.innerHTML = `Data to <b>${day(m.data_end, true)}</b>${behind}&ensp;&ensp;Run ${esc(String(m.run_at || "").slice(0, 16).replace("T", " "))}&ensp;&ensp;${tok}`;
+  const oldv = st && st.model_version && m.model_version !== st.model_version ? ` <span class="bad">(built with the previous model settings: press Run model)</span>` : "";
+  el.innerHTML = `Data to <b>${day(m.data_end, true)}</b>${behind}&ensp;&ensp;Run ${esc(String(m.run_at || "").slice(0, 16).replace("T", " "))}${oldv}&ensp;&ensp;${tok}`;
   const n = m.schedules[S.sched].next;
   $("#next-chip").innerHTML = `Next ${S.sched} rebalance <b>${day(n.rebalance)}</b>, signal ${day(n.signal)}`;
 }
@@ -677,6 +678,7 @@ function renderStatus() {
   $("#status-body").innerHTML = `
   <div class="box"><h2>Data</h2><dl>
     <dt>Model data to</dt><dd>${m ? day(m.data_end, true) : "no run yet"}</dd>
+    <dt>Model settings</dt><dd>${esc(st.model_version || "")}${m && m.model_version !== st.model_version ? ' <span class="warn">(last run used the previous settings: press Run model)</span>' : ""}</dd>
     <dt>Last completed session</dt><dd>${day(st.expected_session, true)} ${m && m.data_end >= st.expected_session ? '<span class="ok">loaded</span>' : '<span class="warn">run the model to load it</span>'}</dd>
     <dt>FYERS closes stored</dt><dd>${st.stored.symbols} symbols to ${day(st.stored.last_date, true)}${st.stored.stale.length ? ` <span class="warn">(behind: ${esc(st.stored.stale.join(", "))})</span>` : ""}</dd>
     <dt>History base</dt><dd>vendor-clean closes to ${day(st.anchor, true)}, FYERS after that</dd>

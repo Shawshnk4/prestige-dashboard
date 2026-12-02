@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from prestige import calendar as CAL, data_store as DS, db, fyers as FY, runner
+from prestige.model import MODEL_VERSION
 
 ROOT = Path(__file__).resolve().parent.parent
 app = FastAPI(title="PRESTIGE", docs_url=None, redoc_url=None, openapi_url=None)
@@ -131,9 +132,9 @@ def status(u: str = Depends(user)):
     lr = runner.latest()
     last = db.last_dates()
     hol = CAL.load_holidays()
-    return dict(user=u, fyers_configured=FY.configured(), fyers_problems=FY.settings_problems(), fyers_token=FY.token_status(), run=_run_state(),
+    return dict(user=u, model_version=MODEL_VERSION, fyers_configured=FY.configured(), fyers_problems=FY.settings_problems(), fyers_token=FY.token_status(), run=_run_state(),
                 latest_run=None if not lr else dict(data_end=lr.get("data_end"), run_at=lr.get("run_at"), run_by=lr.get("run_by"),
-                                                     warnings=lr.get("warnings", []), jumps=lr.get("jumps", [])),
+                                                     warnings=lr.get("warnings", []), jumps=lr.get("jumps", []), model_version=lr.get("model_version")),
                 stored=dict(symbols=len(last), last_date=str(max(last.values()).date()) if last else None,
                             stale=sorted(s for s, d in last.items() if last and d < max(last.values()))),
                 expected_session=str(runner.last_complete_session(hol).date()),

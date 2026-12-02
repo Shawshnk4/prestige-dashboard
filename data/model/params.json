@@ -52,7 +52,9 @@
     "fwd_days": 21
   },
   "ir1f": {
-    "window": 252
+    "window": 252,
+    "ir_window": 63,
+    "ir_mask_window": 94
   },
   "book": {
     "n": 15,

@@ -6,7 +6,7 @@ from datetime import datetime
 import numpy as np, pandas as pd
 
 from . import calendar as CAL, data_store as DS, db, fyers as FY
-from .model import Model, FACTORS
+from .model import Model, FACTORS, MODEL_VERSION
 
 CLOSE_READY = (16, 0)            # IST time after which today's official close is taken from FYERS
 STATE = dict(running=False, progress="", step=0, steps=0, started=None, finished=None, error=None)
@@ -203,7 +203,7 @@ def _lots(contract, universe):
 def serialize(M: Model, extras, warn, raw: pd.DataFrame):
     END = M.END
     ds = lambda x: None if x is None or (isinstance(x, float) and math.isnan(x)) else str(pd.Timestamp(x).date())
-    res = dict(data_end=ds(END), model="PRESTIGE", warnings=list(warn), jumps=extras["jumps"], new_symbols=extras["new_symbols"],
+    res = dict(data_end=ds(END), model="PRESTIGE", model_version=MODEL_VERSION, warnings=list(warn), jumps=extras["jumps"], new_symbols=extras["new_symbols"],
                new_dates=[ds(d) for d in extras["new_dates"]], schedules={}, lots={})
     W = M.W.tail(14)
     res["weights_history"] = [dict(signal=ds(d), **{k: round(float(W.at[d, k]), 4) for k in FACTORS}) for d in W.index]

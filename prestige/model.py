@@ -8,7 +8,7 @@ Model    Nifty 50 point-in-time universe, 15 long / 15 short.
          SECTOR  equal-weight Nifty 100 sector baskets vs the Nifty 50 TRI (IR 42/63 days) blended 50/50 with the
                  sector's average MOM
          IR1F    residual of each stock's daily return on the equal-weight universe and its style index over the
-                 last 252 days, blended IR, contrarian
+                 last 252 days, information ratio over 63 days (42 until Dec-2026, see MODEL_VERSION), contrarian
          Weights walk-forward ICIR: 36 monthly ICs, 2-cycle lag, negatives -> 0, 50% shrink to equal
          Book    score minus its style-group average; top 15 long, bottom 15 short; inverse 63-day-vol weights
 Timing   signal at the close one session before the rebalance; trade at the rebalance close."""
@@ -25,6 +25,8 @@ from . import calendar as CAL
 ROOT = Path(__file__).resolve().parent.parent / "data"
 STYLES = ["Quality Defensive", "Growth Defensive", "Value Core", "Value Cyclical", "Growth Cyclical", "Growth Speculative"]
 FACTORS = ["MOM", "IR1", "SECTOR", "IR1F"]
+# Dec-2026: IR1F information-ratio window 42 -> 63 days (parameter study of 2-Dec-2026; params.json "ir1f")
+MODEL_VERSION = "2026-12 (IR1F window 63 days)"
 
 
 def _params():
@@ -87,7 +89,7 @@ class Model:
         self._completed_weeks_only()
         self._factors(pr)
         self._styles()
-        self.RAW_IR1F = self._resid_raw(pr["ir1f"]["window"])
+        self.RAW_IR1F = self._resid_raw(pr["ir1f"]["window"], pr["ir1f"].get("ir_window", 42), pr["ir1f"].get("ir_mask_window", 63))
         r = ctx.ret
         self.VOL = r.rolling(pr["book"]["vol_window"], min_periods=pr["book"]["vol_min"]).std() * np.sqrt(252)
         self.cf = ctx.close.ffill(limit=10)
@@ -153,7 +155,7 @@ class Model:
         self.ST, self.SR = st, sr
         self.EW = ctx.ret.where(ctx.member).mean(axis=1)
 
-    def _resid_raw(self, window):
+    def _resid_raw(self, window, ir_window=42, ir_mask_window=63):
         ctx = self.ctx; STd, SR, EW = self.ST, self.SR, self.EW
         r = ctx.ret
         x1 = pd.DataFrame(np.repeat(EW.values[:, None], len(ctx.cols), axis=1), index=ctx.dates, columns=ctx.cols)
@@ -170,7 +172,8 @@ class Model:
         b1 = ((cay * cbb - cby * cab) / det).where(hs, cay / caa); b2 = ((cby * caa - cay * cab) / det).where(hs, 0.0)
         a0 = (Sy - b1 * Sa - b2 * Sb) / n
         eps = (r - (a0.shift(1) + b1.shift(1) * x1 + b2.shift(1) * x2)).where(ctx.member | ctx.member.shift(-1, fill_value=False))
-        return C.blend(eps, 1.0)
+        # IR over ir_window days; the zero-weight second window only sets the minimum history (as in the research blend)
+        return C.blend(eps, 1.0, ir_window, ir_mask_window)
 
     # ------------------------------------------------------------------ Nifty 50 universe (point in time)
     def _universe(self):
